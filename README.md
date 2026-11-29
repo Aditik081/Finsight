@@ -64,9 +64,9 @@ Run the backend:
 uvicorn main:app --reload
 ```
 
-Backend: `http://localhost:8000`
+Backend: `http://https://finsight-wmjd.onrender.com`
 
-API Documentation: `http://localhost:8000/docs`
+API Documentation: `http://https://finsight-wmjd.onrender.com/docs`
 
 ### Frontend Setup
 

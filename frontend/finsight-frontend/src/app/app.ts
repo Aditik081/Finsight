@@ -163,8 +163,8 @@ export class App implements OnInit {
     this.authError.set('');
 
     const endpoint = this.isSignupMode()
-      ? 'http://localhost:8000/api/auth/signup'
-      : 'http://localhost:8000/api/auth/login';
+      ? 'http://https://finsight-wmjd.onrender.com/api/auth/signup'
+      : 'http://https://finsight-wmjd.onrender.com/api/auth/login';
 
     const payload = this.isSignupMode()
       ? { name, email, password }
