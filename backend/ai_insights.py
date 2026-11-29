@@ -7,23 +7,23 @@ load_dotenv(
     override=True
 )
 
-
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
 client = Groq(api_key=GROQ_API_KEY)
 
 
 def generate_news_insights(articles):
-
     if not GROQ_API_KEY:
         raise ValueError("GROQ_API_KEY missing from .env")
 
     if not articles:
         return "No news articles available for analysis."
 
+    # Extract ticker from the first article if present
+    ticker = articles[0].get("ticker", "this company")
+
     # Prepare news data
     news_text = ""
-
     for article in articles[:15]:
         news_text += (
             f"\nHeadline: {article.get('headline', '')}\n"
@@ -32,23 +32,24 @@ def generate_news_insights(articles):
         )
 
     prompt = f"""
-    You are a financial news analyst.
+You are a senior institutional equity research analyst. Analyze the recent news coverage for {ticker} and provide a crisp, scannable executive brief.
 
-    Analyze the following company news:
+Format your response strictly with these 3 sections and short bullet points (max 15 words per bullet, no markdown asterisks **):
 
-    {news_text}
+MARKET SENTIMENT & DRIVER
+- [Overall tone—Bullish, Bearish, or Mixed—and the single biggest catalyst]
 
-    Provide:
-    1. A short overall news summary.
-    2. Positive developments.
-    3. Potential risks.
-    4. Overall news sentiment.
-    5. A balanced business outlook.
+KEY TAKEAWAYS
+- [Fact-based takeaway 1]
+- [Fact-based takeaway 2]
+- [Fact-based takeaway 3]
 
-    Use only the information provided.
-    Do not invent facts or predict guaranteed stock returns.
-    Clearly mention when information is insufficient.
-    """
+RISKS & WATCHLIST
+- [Key downside risk or upcoming event to watch]
+
+Recent News Coverage:
+{news_text}
+"""
 
     response = client.chat.completions.create(
         model="openai/gpt-oss-120b",
@@ -59,7 +60,7 @@ def generate_news_insights(articles):
             }
         ],
         temperature=0.2,
-        max_completion_tokens=700
+        max_completion_tokens=1500
     )
 
     return response.choices[0].message.content

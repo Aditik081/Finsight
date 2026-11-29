@@ -1,23 +1,19 @@
-
 import re
 from datetime import datetime, timezone, timedelta
 from analytics import get_sentiment_stats, get_sentiment_trend
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from auth import router as auth_router
 
 from ai_insights import generate_news_insights
-from analytics import get_sentiment_stats
-
 from database import companies_collection
-
 from news import (
     fetch_company_news,
     fetch_market_news,
     articles_collection,
     update_existing_sentiments
 )
-
 from stock import (
     get_stock_quote,
     search_finnhub_symbol,
@@ -26,6 +22,7 @@ from stock import (
 
 
 app = FastAPI(title="FinSight AI")
+app.include_router(auth_router)
 
 
 # ---------------- COMPANY MODEL ----------------
@@ -163,7 +160,10 @@ def search_company(query: str):
 
             ticker = item.get("symbol", "").upper()
 
-            if not ticker or "." in ticker:
+            if not ticker:
+                continue
+
+            if "." in ticker and not ticker.endswith((".NS", ".BO")):
                 continue
 
             if ticker in existing_tickers:
@@ -172,13 +172,13 @@ def search_company(query: str):
             results.append({
                 "name": item.get("description", ""),
                 "ticker": ticker,
-                "sector": "",
+                "sector": item.get("sector", ""),
                 "description": "",
                 "headquarters": "",
                 "website": "",
-                "exchange": "",
-                "country": "",
-                "currency": "",
+                "exchange": item.get("exchange", ""),
+                "country": "IN" if ticker.endswith((".NS", ".BO")) else "",
+                "currency": "INR" if ticker.endswith((".NS", ".BO")) else "",
                 "provider_symbols": {
                     "finnhub": ticker
                 }
@@ -190,7 +190,7 @@ def search_company(query: str):
                 break
 
     except Exception as e:
-        print("FINNHUB COMPANY SEARCH ERROR:", repr(e))
+        print("COMPANY SEARCH ERROR:", repr(e))
 
     return results[:20]
 
@@ -485,27 +485,6 @@ def test_company(ticker: str):
 
 # ---------------- ANALYTICS INSIGHTS ----------------
 
-@app.get("/api/insights/{ticker}")
-def get_insights(ticker: str):
-
-    ticker = ticker.upper()
-
-    try:
-        insights = get_sentiment_stats(ticker)
-
-        return {
-            "success": True,
-            "data": insights
-        }
-
-    except Exception as e:
-
-        print("ANALYTICS INSIGHTS ERROR:", repr(e))
-
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to generate analytics insights"
-        )
 @app.get("/api/insights/{ticker}")
 def get_insights(ticker: str):
     ticker = ticker.upper()
