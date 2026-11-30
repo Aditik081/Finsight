@@ -4,8 +4,8 @@ from dotenv import load_dotenv
 from pymongo import UpdateOne
 from database import companies_collection
 
-load_dotenv()
-KEY = os.getenv("FINNHUB_KEY")
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+KEY = os.getenv("FINNHUB_API_KEY")
 
 # US, London, Tokyo, Hong Kong, India (NSE), Toronto, Frankfurt
 EXCHANGES = ["US", "L", "T", "HK", "NS", "TO", "F"]
@@ -14,7 +14,8 @@ EXCHANGES = ["US", "L", "T", "HK", "NS", "TO", "F"]
 def import_exchange(exchange):
     r = requests.get(
         "https://finnhub.io/api/v1/stock/symbol",
-        params={"exchange": exchange, "token": KEY},
+        params={"exchange": exchange},
+        headers={"X-Finnhub-Token": KEY},
         timeout=60,
     )
     r.raise_for_status()
