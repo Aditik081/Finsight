@@ -386,25 +386,27 @@ def get_market_news():
 
 @app.get("/api/news/{ticker}")
 def get_company_news(ticker: str):
-
     ticker = ticker.upper()
+    recent_cutoff = int((datetime.now(timezone.utc) - timedelta(minutes=15)).timestamp())
 
-    try:
-        fetch_company_news(ticker)
-
-    except Exception as e:
-        print("COMPANY NEWS ERROR:", repr(e))
-
-    articles = list(
-        articles_collection.find({
-            "ticker": ticker
-        })
+    cached_articles = list(
+        articles_collection.find({"ticker": ticker})
         .sort("published_at", -1)
         .limit(30)
     )
 
-    return _clean(articles)
+    if not cached_articles or (cached_articles[0].get("published_at") or 0) < recent_cutoff:
+        try:
+            fetch_company_news(ticker)
+            cached_articles = list(
+                articles_collection.find({"ticker": ticker})
+                .sort("published_at", -1)
+                .limit(30)
+            )
+        except Exception as e:
+            print("COMPANY NEWS ERROR:", repr(e))
 
+    return _clean(cached_articles)
 
 # ---------------- UPDATE NEWS SENTIMENTS ----------------
 
