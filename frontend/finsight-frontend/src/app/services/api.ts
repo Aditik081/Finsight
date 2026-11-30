@@ -55,7 +55,7 @@ export interface SentimentTrendApiResponse {
 })
 export class Api {
 
-  private apiUrl = 'http://https://finsight-wmjd.onrender.com/api';
+  private apiUrl = 'https://finsight-wmjd.onrender.com/api';
 
   constructor(private http: HttpClient) {}
 
