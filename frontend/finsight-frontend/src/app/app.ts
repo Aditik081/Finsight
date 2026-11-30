@@ -17,8 +17,6 @@ import {
   Observable,
   Subject,
   catchError,
-  concat,
-  defer,
   merge,
   switchMap,
   tap,
@@ -306,7 +304,9 @@ export class App implements OnInit {
     return merge(
       company$,
       stock$,
-      concat(news$, defer(() => merge(ai$, trend$)))
+      news$,
+      ai$,
+      trend$
     );
   }
 
