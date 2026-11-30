@@ -5,6 +5,7 @@ from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 import requests
 from dotenv import load_dotenv
+from pymongo import UpdateOne
 from database import articles_collection, companies_collection
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
@@ -43,6 +44,20 @@ def analyze_sentiment(text: str):
     return "Neutral"
 
 
+def _bulk_save_articles(items: list[dict]):
+    if not items:
+        return
+    ops = [
+        UpdateOne(
+            {"ticker": item["ticker"], "url": item["url"]},
+            {"$set": item},
+            upsert=True
+        )
+        for item in items
+    ]
+    articles_collection.bulk_write(ops, ordered=False)
+
+
 def _fetch_yahoo_rss_news(ticker: str):
     url = "https://feeds.finance.yahoo.com/rss/2.0/headline"
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -50,7 +65,7 @@ def _fetch_yahoo_rss_news(ticker: str):
         url,
         params={"s": ticker, "region": "IN" if ticker.endswith((".NS", ".BO")) else "US", "lang": "en-US"},
         headers=headers,
-        timeout=15
+        timeout=10
     )
     response.raise_for_status()
 
@@ -71,7 +86,7 @@ def _fetch_yahoo_rss_news(ticker: str):
         except Exception:
             ts = int(datetime.now(timezone.utc).timestamp())
 
-        news_item = {
+        saved_news.append({
             "ticker": ticker,
             "headline": headline,
             "source": "Yahoo Finance",
@@ -79,15 +94,9 @@ def _fetch_yahoo_rss_news(ticker: str):
             "published_at": ts,
             "summary": summary,
             "sentiment": analyze_sentiment(headline + " " + summary)
-        }
+        })
 
-        articles_collection.update_one(
-            {"ticker": ticker, "url": news_item["url"]},
-            {"$set": news_item},
-            upsert=True
-        )
-        saved_news.append(news_item)
-
+    _bulk_save_articles(saved_news)
     return saved_news
 
 
@@ -96,7 +105,6 @@ def _fetch_yahoo_rss_news(ticker: str):
 def fetch_company_news(ticker: str):
     ticker = ticker.upper().strip()
 
-    # Use Yahoo Finance RSS for Indian/non-US tickers (.NS, .BO) or when Finnhub key is absent
     if "." in ticker or not FINNHUB_API_KEY:
         try:
             return _fetch_yahoo_rss_news(ticker)
@@ -105,7 +113,7 @@ def fetch_company_news(ticker: str):
             return list(
                 articles_collection.find({"ticker": ticker}, {"_id": 0})
                 .sort("published_at", -1)
-                .limit(20)
+                .limit(25)
             )
 
     today = datetime.now(timezone.utc).date()
@@ -120,21 +128,21 @@ def fetch_company_news(ticker: str):
 
     try:
         response = requests.get(
-            url, params=params, timeout=15,
+            url, params=params, timeout=10,
             headers={"X-Finnhub-Token": FINNHUB_API_KEY}
         )
         response.raise_for_status()
         articles = response.json()
 
         saved_news = []
-        for article in articles:
+        for article in articles[:25]:
             if not article.get("headline") or not article.get("url"):
                 continue
 
             headline = article["headline"]
             summary = article.get("summary", "")
 
-            news_item = {
+            saved_news.append({
                 "ticker": ticker,
                 "headline": headline,
                 "source": article.get("source", "Finnhub"),
@@ -142,18 +150,12 @@ def fetch_company_news(ticker: str):
                 "published_at": article.get("datetime"),
                 "summary": summary,
                 "sentiment": analyze_sentiment(headline + " " + summary)
-            }
-
-            articles_collection.update_one(
-                {"ticker": ticker, "url": news_item["url"]},
-                {"$set": news_item},
-                upsert=True
-            )
-            saved_news.append(news_item)
+            })
 
         if not saved_news:
             return _fetch_yahoo_rss_news(ticker)
 
+        _bulk_save_articles(saved_news)
         return saved_news
 
     except (requests.RequestException, ValueError) as error:
@@ -164,7 +166,7 @@ def fetch_company_news(ticker: str):
             return list(
                 articles_collection.find({"ticker": ticker}, {"_id": 0})
                 .sort("published_at", -1)
-                .limit(20)
+                .limit(25)
             )
 
 
@@ -178,35 +180,34 @@ def fetch_market_news():
         "https://finnhub.io/api/v1/news",
         params={"category": "general"},
         headers={"X-Finnhub-Token": FINNHUB_API_KEY},
-        timeout=15
+        timeout=10
     )
     response.raise_for_status()
 
-    for article in response.json():
+    saved_news = []
+    for article in response.json()[:30]:
         if not article.get("headline") or not article.get("url"):
             continue
 
         headline = article["headline"]
         summary = article.get("summary") or ""
 
-        articles_collection.update_one(
-            {"ticker": None, "url": article["url"]},
-            {"$set": {
-                "ticker": None,
-                "headline": headline,
-                "source": article.get("source", "Finnhub"),
-                "url": article["url"],
-                "published_at": article.get("datetime"),
-                "summary": summary,
-                "sentiment": analyze_sentiment(headline + " " + summary)
-            }},
-            upsert=True
-        )
+        saved_news.append({
+            "ticker": None,
+            "headline": headline,
+            "source": article.get("source", "Finnhub"),
+            "url": article["url"],
+            "published_at": article.get("datetime"),
+            "summary": summary,
+            "sentiment": analyze_sentiment(headline + " " + summary)
+        })
+
+    _bulk_save_articles(saved_news)
 
 
 def update_existing_sentiments():
-    articles = articles_collection.find({})
-    updated_count = 0
+    articles = list(articles_collection.find({}))
+    ops = []
 
     for article in articles:
         text = (
@@ -214,10 +215,14 @@ def update_existing_sentiments():
             article.get("summary", "")
         )
         sentiment = analyze_sentiment(text)
-        articles_collection.update_one(
-            {"_id": article["_id"]},
-            {"$set": {"sentiment": sentiment}}
+        ops.append(
+            UpdateOne(
+                {"_id": article["_id"]},
+                {"$set": {"sentiment": sentiment}}
+            )
         )
-        updated_count += 1
 
-    print(f"Updated articles: {updated_count}")
+    if ops:
+        articles_collection.bulk_write(ops, ordered=False)
+
+    print(f"Updated articles: {len(ops)}")
